@@ -47,6 +47,12 @@ export default function AntrianQcPage() {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [atpNote, setAtpNote] = useState("");
   const [atpMsg, setAtpMsg] = useState("");
+  // "setuju" = daftar yang sudah disetujui (untuk ditandai revisi);
+  // "revisi" = daftar yang sedang berstatus revisi (untuk dipulihkan ke disetujui)
+  const [atpMode, setAtpMode] = useState<"setuju" | "revisi">("setuju");
+  const [opmRej, setOpmRej] = useState<OpmRow[] | null>(null);
+  const [itemsRej, setItemsRej] = useState<WorkItemRow[] | null>(null);
+  const [relocsRej, setRelocsRej] = useState<RelocRow[] | null>(null);
 
   function load() {
     setLoadErr("");
@@ -117,6 +123,22 @@ export default function AntrianQcPage() {
       })
       .then(setRelocsDone)
       .catch(() => setRelocsDone([]));
+    // item yang sedang berstatus revisi — untuk dipulihkan kalau keliru
+    pb()
+      .collection("opm_tests")
+      .getFullList<OpmRow>({ filter: 'status = "rejected"', expand: "fat,photo,project", sort: "-updated", requestKey: "qc-opm-rejected" })
+      .then(setOpmRej)
+      .catch(() => setOpmRej([]));
+    pb()
+      .collection("work_items")
+      .getFullList<WorkItemRow>({ filter: 'status = "rejected"', expand: "package,project", sort: "-updated", requestKey: "qc-item-rejected" })
+      .then(setItemsRej)
+      .catch(() => setItemsRej([]));
+    pb()
+      .collection("relocations")
+      .getFullList<RelocRow>({ filter: 'status = "rejected"', expand: "asset,project", sort: "-updated", requestKey: "qc-reloc-rejected" })
+      .then(setRelocsRej)
+      .catch(() => setRelocsRej([]));
   }
 
   useEffect(load, []);
@@ -179,6 +201,30 @@ export default function AntrianQcPage() {
     setSel(new Set());
     setAtpNote("");
     setAtpMsg(`${ok} item ditandai revisi${fail ? `, ${fail} gagal` : ""}.`);
+    setBulkBusy(false);
+    load();
+  }
+
+  async function restoreSelected() {
+    if (sel.size === 0) return;
+    setBulkBusy(true);
+    setAtpMsg("");
+    let ok = 0;
+    let fail = 0;
+    let lastErr = "";
+    const uid = currentUser()?.id;
+    for (const key of Array.from(sel)) {
+      const [col, id] = key.split(":");
+      try {
+        await pb().collection(col).update(id, { status: "approved", qc_note: "", qc_by: uid, qc_at: new Date().toISOString() });
+        ok++;
+      } catch (e) {
+        fail++;
+        lastErr = (e as { message?: string })?.message || "";
+      }
+    }
+    setSel(new Set());
+    setAtpMsg(`${ok} item dipulihkan ke disetujui${fail ? `, ${fail} gagal${lastErr ? ` (${lastErr})` : ""}` : ""}.`);
     setBulkBusy(false);
     load();
   }
@@ -354,42 +400,42 @@ export default function AntrianQcPage() {
         // gabungkan tiga jenis item yang sudah disetujui, lalu saring per proyek
         type Row = { key: string; projectId: string; projectName: string; title: string; sub: string; thumb?: React.ReactNode; group: string };
         const rows: Row[] = [];
-        for (const o of opmDone || []) {
+        for (const o of (atpMode === "setuju" ? opmDone : opmRej) || []) {
           rows.push({
             key: `opm_tests:${o.id}`,
             projectId: o.project,
             projectName: o.expand?.project?.cluster_name || "",
             title: `${o.expand?.fat?.code || ""} · Port ${o.port_fat}`,
-            sub: `${o.opm_dbm} dBm`,
+            sub: `${o.opm_dbm} dBm${atpMode === "revisi" && o.qc_note ? ` · Catatan: ${o.qc_note}` : ""}`,
             thumb: o.expand?.photo ? (
               <img src={fileUrl(o.expand.photo, o.expand.photo.file, "100x100")} className="w-10 h-10 rounded-lg object-cover bg-ink shrink-0" alt="" />
             ) : undefined,
             group: "Uji OPM",
           });
         }
-        for (const it of itemsDone || []) {
+        for (const it of (atpMode === "setuju" ? itemsDone : itemsRej) || []) {
           rows.push({
             key: `work_items:${it.id}`,
             projectId: it.project,
             projectName: it.expand?.project?.cluster_name || "",
             title: `${it.expand?.package?.name || ""} · ${it.step}`,
-            sub: `qty ${it.qty}`,
+            sub: `qty ${it.qty}${atpMode === "revisi" && it.qc_note ? ` · Catatan: ${it.qc_note}` : ""}`,
             group: "Progres kerja",
           });
         }
-        for (const r of relocsDone || []) {
+        for (const r of (atpMode === "setuju" ? relocsDone : relocsRej) || []) {
           rows.push({
             key: `relocations:${r.id}`,
             projectId: r.project,
             projectName: r.expand?.project?.cluster_name || "",
             title: r.expand?.asset?.code || "",
-            sub: r.reason,
+            sub: `${r.reason}${atpMode === "revisi" && r.qc_note ? ` · Catatan: ${r.qc_note}` : ""}`,
             group: "Geser titik",
           });
         }
         const projects = Array.from(new Map(rows.map((r) => [r.projectId, r.projectName])).entries());
         const shown = rows.filter((r) => !atpProject || r.projectId === atpProject);
-        const loading = opmDone === null || itemsDone === null || relocsDone === null;
+        const loading = atpMode === "setuju" ? opmDone === null || itemsDone === null || relocsDone === null : opmRej === null || itemsRej === null || relocsRej === null;
         const shownKeys = shown.map((r) => r.key);
         const allSelected = shown.length > 0 && shownKeys.every((k) => sel.has(k));
         const selCount = shownKeys.filter((k) => sel.has(k)).length;
@@ -412,9 +458,30 @@ export default function AntrianQcPage() {
         const groups = ["Uji OPM", "Progres kerja", "Geser titik"];
         return (
           <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-[#EEF0F2] rounded-lg">
+              {(
+                [
+                  ["setuju", `Sudah disetujui (${(opmDone?.length || 0) + (itemsDone?.length || 0) + (relocsDone?.length || 0)})`],
+                  ["revisi", `Sedang revisi (${(opmRej?.length || 0) + (itemsRej?.length || 0) + (relocsRej?.length || 0)})`],
+                ] as ["setuju" | "revisi", string][]
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  onClick={() => {
+                    setAtpMode(k);
+                    setSel(new Set());
+                    setAtpMsg("");
+                  }}
+                  className={`text-xs font-semibold min-h-9 rounded-md ${atpMode === k ? "bg-white text-ink shadow-sm" : "text-muted"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <p className="text-xs text-muted">
-              Pilih item yang sudah disetujui lalu tandai perlu revisi (misal hasil ATP dari klien). Satu catatan berlaku untuk semua
-              yang dipilih. Teknisi melihat catatan ini di aplikasi dan bisa langsung uji/kerjakan ulang.
+              {atpMode === "setuju"
+                ? "Pilih item yang sudah disetujui lalu tandai perlu revisi (misal hasil ATP dari klien). Satu catatan berlaku untuk semua yang dipilih. Teknisi melihat catatan ini di aplikasi dan bisa langsung uji/kerjakan ulang."
+                : "Item yang sedang menunggu perbaikan teknisi. Kalau ada yang keliru ditandai revisi, pilih lalu pulihkan ke disetujui. Kalau teknisi sudah mengirim ulang, item pindah ke antrian QC dan tidak tampil di sini."}
             </p>
 
             <div className="bg-card border border-border rounded-xl p-3 flex flex-col gap-3 sticky top-0 z-10">
@@ -440,6 +507,7 @@ export default function AntrianQcPage() {
                 </label>
                 <span className="text-xs text-subtle ml-auto">{selCount} dipilih</span>
               </div>
+              {atpMode === "setuju" && (
               <input
                 type="text"
                 value={atpNote}
@@ -447,21 +515,33 @@ export default function AntrianQcPage() {
                 placeholder="Alasan revisi untuk semua yang dipilih, mis. redaman 24dB — sambung ulang"
                 className="w-full text-sm px-2.5 py-2 border border-line2 rounded-lg bg-card"
               />
+              )}
               <div className="flex items-center gap-3">
-                <ConfirmButton
-                  label={`Tandai revisi (${selCount})`}
-                  question={`Tandai ${selCount} item sebagai revisi?`}
-                  disabled={bulkBusy || selCount === 0 || !atpNote.trim()}
-                  onConfirm={reviseSelected}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-warnbg text-warn disabled:opacity-50"
-                />
-                {selCount > 0 && !atpNote.trim() && <span className="text-xs text-faint">Isi alasan revisi dulu.</span>}
+                {atpMode === "setuju" ? (
+                  <ConfirmButton
+                    label={`Tandai revisi (${selCount})`}
+                    question={`Tandai ${selCount} item sebagai revisi?`}
+                    disabled={bulkBusy || selCount === 0 || !atpNote.trim()}
+                    onConfirm={reviseSelected}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-warnbg text-warn disabled:opacity-50"
+                  />
+                ) : (
+                  <ConfirmButton
+                    label={`Pulihkan ke disetujui (${selCount})`}
+                    question={`Pulihkan ${selCount} item ke disetujui?`}
+                    disabled={bulkBusy || selCount === 0}
+                    onConfirm={restoreSelected}
+                    yesClassName="bg-ok text-white"
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-okbg text-ok disabled:opacity-50"
+                  />
+                )}
+                {atpMode === "setuju" && selCount > 0 && !atpNote.trim() && <span className="text-xs text-faint">Isi alasan revisi dulu.</span>}
                 {atpMsg && <span className="text-xs text-subtle">{atpMsg}</span>}
               </div>
             </div>
 
             {loading && <p className="text-sm text-muted">Memuat...</p>}
-            {!loading && shown.length === 0 && <p className="text-sm text-muted">Belum ada yang disetujui.</p>}
+            {!loading && shown.length === 0 && <p className="text-sm text-muted">{atpMode === "setuju" ? "Belum ada yang disetujui." : "Tidak ada item yang sedang revisi."}</p>}
 
             {groups.map((g) => {
               const gr = shown.filter((r) => r.group === g);
@@ -472,7 +552,7 @@ export default function AntrianQcPage() {
                 <div key={g}>
                   <label className="text-xs font-semibold text-subtle mb-1.5 flex items-center gap-2">
                     <input type="checkbox" checked={gAll} onChange={(e) => toggleMany(gKeys, e.target.checked)} />
-                    {g} yang sudah disetujui ({gr.length})
+                    {g} {atpMode === "setuju" ? "yang sudah disetujui" : "yang sedang revisi"} ({gr.length})
                   </label>
                   <div className="flex flex-col gap-1.5">
                     {gr.map((r) => (
