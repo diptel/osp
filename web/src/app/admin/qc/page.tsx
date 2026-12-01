@@ -42,6 +42,11 @@ export default function AntrianQcPage() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [loadErr, setLoadErr] = useState("");
+  // Tab Revisi ATP: filter proyek, pilihan (kunci "kol:id"), satu catatan bersama
+  const [atpProject, setAtpProject] = useState("");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [atpNote, setAtpNote] = useState("");
+  const [atpMsg, setAtpMsg] = useState("");
 
   function load() {
     setLoadErr("");
@@ -152,6 +157,30 @@ export default function AntrianQcPage() {
     } finally {
       setBulkBusy(false);
     }
+  }
+
+  async function reviseSelected() {
+    const note = atpNote.trim();
+    if (!note || sel.size === 0) return;
+    setBulkBusy(true);
+    setAtpMsg("");
+    let ok = 0;
+    let fail = 0;
+    const uid = currentUser()?.id;
+    for (const key of Array.from(sel)) {
+      const [col, id] = key.split(":");
+      try {
+        await pb().collection(col).update(id, { status: "rejected", qc_note: note, qc_by: uid, qc_at: new Date().toISOString() });
+        ok++;
+      } catch {
+        fail++;
+      }
+    }
+    setSel(new Set());
+    setAtpNote("");
+    setAtpMsg(`${ok} item ditandai revisi${fail ? `, ${fail} gagal` : ""}.`);
+    setBulkBusy(false);
+    load();
   }
 
   const TABS: { key: typeof tab; label: string; count: number | undefined }[] = [
@@ -321,127 +350,154 @@ export default function AntrianQcPage() {
         </div>
       )}
 
-      {tab === "atp" && (
-        <div className="flex flex-col gap-4">
-          <p className="text-xs text-muted">
-            Tandai item yang sudah disetujui sebagai perlu revisi (misal hasil ATP dari klien). Teknisi akan melihat
-            catatan ini di aplikasi dan bisa langsung uji/kerjakan ulang.
-          </p>
+      {tab === "atp" && (() => {
+        // gabungkan tiga jenis item yang sudah disetujui, lalu saring per proyek
+        type Row = { key: string; projectId: string; projectName: string; title: string; sub: string; thumb?: React.ReactNode; group: string };
+        const rows: Row[] = [];
+        for (const o of opmDone || []) {
+          rows.push({
+            key: `opm_tests:${o.id}`,
+            projectId: o.project,
+            projectName: o.expand?.project?.cluster_name || "",
+            title: `${o.expand?.fat?.code || ""} · Port ${o.port_fat}`,
+            sub: `${o.opm_dbm} dBm`,
+            thumb: o.expand?.photo ? (
+              <img src={fileUrl(o.expand.photo, o.expand.photo.file, "100x100")} className="w-10 h-10 rounded-lg object-cover bg-ink shrink-0" alt="" />
+            ) : undefined,
+            group: "Uji OPM",
+          });
+        }
+        for (const it of itemsDone || []) {
+          rows.push({
+            key: `work_items:${it.id}`,
+            projectId: it.project,
+            projectName: it.expand?.project?.cluster_name || "",
+            title: `${it.expand?.package?.name || ""} · ${it.step}`,
+            sub: `qty ${it.qty}`,
+            group: "Progres kerja",
+          });
+        }
+        for (const r of relocsDone || []) {
+          rows.push({
+            key: `relocations:${r.id}`,
+            projectId: r.project,
+            projectName: r.expand?.project?.cluster_name || "",
+            title: r.expand?.asset?.code || "",
+            sub: r.reason,
+            group: "Geser titik",
+          });
+        }
+        const projects = Array.from(new Map(rows.map((r) => [r.projectId, r.projectName])).entries());
+        const shown = rows.filter((r) => !atpProject || r.projectId === atpProject);
+        const loading = opmDone === null || itemsDone === null || relocsDone === null;
+        const shownKeys = shown.map((r) => r.key);
+        const allSelected = shown.length > 0 && shownKeys.every((k) => sel.has(k));
+        const selCount = shownKeys.filter((k) => sel.has(k)).length;
+        const toggle = (k: string) =>
+          setSel((prev) => {
+            const n = new Set(prev);
+            if (n.has(k)) n.delete(k);
+            else n.add(k);
+            return n;
+          });
+        const toggleMany = (keys: string[], on: boolean) =>
+          setSel((prev) => {
+            const n = new Set(prev);
+            for (const k of keys) {
+              if (on) n.add(k);
+              else n.delete(k);
+            }
+            return n;
+          });
+        const groups = ["Uji OPM", "Progres kerja", "Geser titik"];
+        return (
+          <div className="flex flex-col gap-4">
+            <p className="text-xs text-muted">
+              Pilih item yang sudah disetujui lalu tandai perlu revisi (misal hasil ATP dari klien). Satu catatan berlaku untuk semua
+              yang dipilih. Teknisi melihat catatan ini di aplikasi dan bisa langsung uji/kerjakan ulang.
+            </p>
 
-          <div>
-            <p className="text-xs font-semibold text-subtle mb-1.5">Uji OPM yang sudah disetujui</p>
-            <div className="flex flex-col gap-2">
-              {opmDone === null && <p className="text-sm text-muted">Memuat...</p>}
-              {opmDone?.length === 0 && <p className="text-sm text-muted">Belum ada yang disetujui.</p>}
-              {opmDone?.map((o) => (
-                <div key={o.id} className="bg-card border border-border rounded-xl p-3 flex flex-col gap-2">
-                  <div className="flex items-center gap-3">
-                    {o.expand?.photo && (
-                      <img
-                        src={fileUrl(o.expand.photo, o.expand.photo.file, "100x100")}
-                        className="w-12 h-12 rounded-lg object-cover bg-ink shrink-0"
-                        alt=""
-                      />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <p className="font-mono text-sm font-semibold">
-                        {o.expand?.fat?.code} · Port {o.port_fat}
-                      </p>
-                      <p className="text-xs text-muted">
-                        {o.expand?.project?.cluster_name} · {o.opm_dbm} dBm
-                      </p>
-                    </div>
-                    <button
-                      disabled={busyId === o.id || !notes[o.id]}
-                      onClick={() => decide("opm_tests", o.id, "rejected")}
-                      className={btnNo}
-                    >
-                      Tandai revisi
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={notes[o.id] || ""}
-                    onChange={(e) => setNotes((n) => ({ ...n, [o.id]: e.target.value }))}
-                    placeholder="Alasan revisi, mis. redaman 24dB — sambung ulang"
-                    className="w-full text-xs px-2 py-1.5 border border-line2 rounded-lg bg-card"
-                  />
-                </div>
-              ))}
+            <div className="bg-card border border-border rounded-xl p-3 flex flex-col gap-3 sticky top-0 z-10">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="text-xs text-muted flex items-center gap-2">
+                  Proyek
+                  <select
+                    value={atpProject}
+                    onChange={(e) => setAtpProject(e.target.value)}
+                    className="border border-border rounded-lg px-2 py-1.5 text-sm bg-card text-ink"
+                  >
+                    <option value="">Semua proyek ({rows.length})</option>
+                    {projects.map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name} ({rows.filter((r) => r.projectId === id).length})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-semibold flex items-center gap-2">
+                  <input type="checkbox" checked={allSelected} onChange={(e) => toggleMany(shownKeys, e.target.checked)} />
+                  Pilih semua ({shown.length})
+                </label>
+                <span className="text-xs text-subtle ml-auto">{selCount} dipilih</span>
+              </div>
+              <input
+                type="text"
+                value={atpNote}
+                onChange={(e) => setAtpNote(e.target.value)}
+                placeholder="Alasan revisi untuk semua yang dipilih, mis. redaman 24dB — sambung ulang"
+                className="w-full text-sm px-2.5 py-2 border border-line2 rounded-lg bg-card"
+              />
+              <div className="flex items-center gap-3">
+                <ConfirmButton
+                  label={`Tandai revisi (${selCount})`}
+                  question={`Tandai ${selCount} item sebagai revisi?`}
+                  disabled={bulkBusy || selCount === 0 || !atpNote.trim()}
+                  onConfirm={reviseSelected}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-warnbg text-warn disabled:opacity-50"
+                />
+                {selCount > 0 && !atpNote.trim() && <span className="text-xs text-faint">Isi alasan revisi dulu.</span>}
+                {atpMsg && <span className="text-xs text-subtle">{atpMsg}</span>}
+              </div>
             </div>
-          </div>
 
-          <div>
-            <p className="text-xs font-semibold text-subtle mb-1.5">Progres kerja yang sudah disetujui</p>
-            <div className="flex flex-col gap-2">
-              {itemsDone === null && <p className="text-sm text-muted">Memuat...</p>}
-              {itemsDone?.length === 0 && <p className="text-sm text-muted">Belum ada yang disetujui.</p>}
-              {itemsDone?.map((it) => (
-                <div key={it.id} className="bg-card border border-border rounded-xl p-3 flex flex-col gap-2">
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold">
-                        {it.expand?.package?.name} · {it.step}
-                      </p>
-                      <p className="text-xs text-muted">
-                        {it.expand?.project?.cluster_name} · qty {it.qty}
-                      </p>
-                    </div>
-                    <button
-                      disabled={busyId === it.id || !notes[it.id]}
-                      onClick={() => decide("work_items", it.id, "rejected")}
-                      className={btnNo}
-                    >
-                      Tandai revisi
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={notes[it.id] || ""}
-                    onChange={(e) => setNotes((n) => ({ ...n, [it.id]: e.target.value }))}
-                    placeholder="Alasan revisi"
-                    className="w-full text-xs px-2 py-1.5 border border-line2 rounded-lg bg-card"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
+            {loading && <p className="text-sm text-muted">Memuat...</p>}
+            {!loading && shown.length === 0 && <p className="text-sm text-muted">Belum ada yang disetujui.</p>}
 
-          <div>
-            <p className="text-xs font-semibold text-subtle mb-1.5">Geser titik yang sudah disetujui</p>
-            <div className="flex flex-col gap-2">
-              {relocsDone === null && <p className="text-sm text-muted">Memuat...</p>}
-              {relocsDone?.length === 0 && <p className="text-sm text-muted">Belum ada yang disetujui.</p>}
-              {relocsDone?.map((r) => (
-                <div key={r.id} className="bg-card border border-border rounded-xl p-3 flex flex-col gap-2">
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="font-mono text-sm font-semibold">{r.expand?.asset?.code}</p>
-                      <p className="text-xs text-muted">
-                        {r.expand?.project?.cluster_name} · {r.reason}
-                      </p>
-                    </div>
-                    <button
-                      disabled={busyId === r.id || !notes[r.id]}
-                      onClick={() => decide("relocations", r.id, "rejected")}
-                      className={btnNo}
-                    >
-                      Tandai revisi
-                    </button>
+            {groups.map((g) => {
+              const gr = shown.filter((r) => r.group === g);
+              if (gr.length === 0) return null;
+              const gKeys = gr.map((r) => r.key);
+              const gAll = gKeys.every((k) => sel.has(k));
+              return (
+                <div key={g}>
+                  <label className="text-xs font-semibold text-subtle mb-1.5 flex items-center gap-2">
+                    <input type="checkbox" checked={gAll} onChange={(e) => toggleMany(gKeys, e.target.checked)} />
+                    {g} yang sudah disetujui ({gr.length})
+                  </label>
+                  <div className="flex flex-col gap-1.5">
+                    {gr.map((r) => (
+                      <label
+                        key={r.key}
+                        className={`bg-card border rounded-xl px-3 py-2 flex items-center gap-3 cursor-pointer ${sel.has(r.key) ? "border-warn" : "border-border"}`}
+                      >
+                        <input type="checkbox" checked={sel.has(r.key)} onChange={() => toggle(r.key)} />
+                        {r.thumb}
+                        <div className="flex-1 min-w-0">
+                          <p className="font-mono text-sm font-semibold truncate">{r.title}</p>
+                          <p className="text-xs text-muted truncate">
+                            {!atpProject && `${r.projectName} · `}
+                            {r.sub}
+                          </p>
+                        </div>
+                      </label>
+                    ))}
                   </div>
-                  <input
-                    type="text"
-                    value={notes[r.id] || ""}
-                    onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))}
-                    placeholder="Alasan revisi"
-                    className="w-full text-xs px-2 py-1.5 border border-line2 rounded-lg bg-card"
-                  />
                 </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
