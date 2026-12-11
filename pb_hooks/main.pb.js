@@ -24,7 +24,9 @@ onRecordCreateRequest((e) => {
   //    indikasi foto dicurangi seperti pada foto uji OPM per port.
   const hash = r.getString("phash").toLowerCase()
   r.set("phash", hash)
-  if (r.getString("purpose") !== "fat_finish") {
+  //    Juga dilewati untuk foto OTDR FDT→FAT: layar OTDR dua core pada satu FAT
+  //    memang hampir identik, itu bukan kecurangan.
+  if (r.getString("purpose") !== "fat_finish" && r.getString("purpose") !== "fdt_otdr") {
     const others = e.app.findRecordsByFilter("photos", "project = {:p}", "", 0, 0, { p: r.getString("project") })
     for (const o of others) {
       if (u.hamming(hash, o.getString("phash")) <= u.DUP_BITS) {
@@ -52,6 +54,22 @@ onRecordCreateRequest((e) => {
       const tol = project.getInt("gps_tolerance_m") || 50
       r.set("distance_m", d)
       r.set("far", d > tol)
+    }
+  }
+
+  // 4. Foto OTDR FDT→FAT: FAT tujuan harus FAT di proyek ini, core 1 atau 2,
+  //    dan panjang/redaman layar OTDR wajib terisi.
+  if (r.getString("purpose") === "fdt_otdr") {
+    let fat
+    try { fat = e.app.findRecordById("assets", r.getString("fat")) } catch (_) { fat = null }
+    if (!fat || fat.getString("kind") !== "fat" || fat.getString("project") !== r.getString("project")) {
+      throw new BadRequestError("FAT tujuan OTDR tidak valid untuk proyek ini.")
+    }
+    const core = r.getInt("seq")
+    if (core !== 1 && core !== 2) throw new BadRequestError("Nomor core OTDR harus 1 atau 2.")
+    if (!(r.getFloat("length_km") > 0)) throw new BadRequestError("Isi panjang (km) sesuai layar OTDR.")
+    if (r.get("loss_db") === null || r.get("loss_db") === undefined || r.get("loss_db") === "") {
+      throw new BadRequestError("Isi redaman (dB) sesuai layar OTDR.")
     }
   }
   e.next()

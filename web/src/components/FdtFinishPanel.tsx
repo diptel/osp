@@ -5,11 +5,12 @@ import { StampedPhotoSlot, type StampedPhoto } from "@/components/StampedPhotoSl
 import type { RecordModel } from "pocketbase";
 
 type Fdt = RecordModel & { code: string };
+type Fat = RecordModel & { code: string; line: string };
 export type RfsStatus = {
   status: string;
   feeder_cores: number;
   fats: { id: string; code: string; ports: number; approved: number; finish_photos: number }[];
-  items: { key: string; label: string; done: boolean; detail: string }[];
+  items: { key: string; label: string; done: boolean; detail: string; optional?: boolean }[];
   complete: boolean;
 };
 
@@ -27,6 +28,7 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
   const [minDbm, setMinDbm] = useState<number | null>(null);
   const [coresInput, setCoresInput] = useState("");
   const [msg, setMsg] = useState("");
+  const [fats, setFats] = useState<Fat[]>([]);
 
   const load = useCallback(() => {
     pb()
@@ -35,9 +37,14 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
       .then(setFdt)
       .catch(() => setFdt(null));
     pb()
+      .collection("assets")
+      .getFullList<Fat>({ filter: `project = "${projectId}" && kind = "fat"`, sort: "line,code" })
+      .then(setFats)
+      .catch(() => setFats([]));
+    pb()
       .collection("photos")
       .getFullList<StampedPhoto>({
-        filter: `project = "${projectId}" && (purpose = "fdt_feeder" || purpose = "fdt_finish" || purpose = "fdt_opm")`,
+        filter: `project = "${projectId}" && (purpose = "fdt_feeder" || purpose = "fdt_finish" || purpose = "fdt_opm" || purpose = "fdt_otdr")`,
         sort: "-created",
       })
       .then(setPhotos)
@@ -151,8 +158,20 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
         {msg && <p className="text-xs text-subtle">{msg}</p>}
       </section>
 
+      <OtdrSection
+        fdt={fdt}
+        fats={fats}
+        photos={byPurpose("fdt_otdr")}
+        projectId={projectId}
+        isAdmin={isAdmin}
+        canDelete={canDelete}
+        onChange={load}
+        stampTitle={`${clusterId} FDT ${fdt.code}`}
+        toleranceM={tolerance}
+      />
+
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">2. Foto akhir FDT (luar) + redaman OPM 1 port</h3>
+        <h3 className="text-sm font-semibold">3. Foto akhir FDT (luar) + redaman OPM 1 port</h3>
         <p className="text-xs text-faint -mt-1">
           Satu foto: FDT tampak luar (tertutup rapi) dengan layar OPM yang tercolok di salah satu port output ikut terlihat.
           Isi nilai dBm sesuai layar.
@@ -160,6 +179,138 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
         <StampedPhotoSlot projectId={projectId} assetId={fdt.id} purpose="fdt_finish" label="FDT luar + OPM 1 port" withDbm photo={fdtFinish} allowGallery={isAdmin} canDelete={canDelete} onChange={load} stampTitle={`${clusterId} FDT ${fdt.code}`} toleranceM={tolerance} minDbm={minDbm} />
       </section>
     </div>
+  );
+}
+
+const OTDR_STEPS = [
+  { t: "Pilih FAT", d: "Colok OTDR ke port output FDT yang menuju FAT yang akan diukur, lalu pilih FAT itu di daftar." },
+  { t: "Ukur 2 core", d: "Ukur core 1 lalu core 2 pada 1310 nm. Tunggu hasil tampil penuh di layar sebelum difoto." },
+  { t: "Foto layar OTDR", d: "Foto dari kamera aplikasi. Tanggal dan koordinat GPS ditempel otomatis ke foto." },
+  { t: "Isi panjang & redaman", d: "Isi panjang (km) dan redaman link (dB) persis seperti layar OTDR." },
+];
+
+/** Langkah 2: OTDR dari FDT ke tiap FAT — 2 core per FAT, dikelompokkan per line. */
+function OtdrSection({
+  fdt,
+  fats,
+  photos,
+  projectId,
+  isAdmin,
+  canDelete,
+  onChange,
+  stampTitle,
+  toleranceM,
+}: {
+  fdt: Fdt;
+  fats: Fat[];
+  photos: StampedPhoto[];
+  projectId: string;
+  isAdmin: boolean;
+  canDelete: boolean;
+  onChange: () => void;
+  stampTitle: string;
+  toleranceM: number;
+}) {
+  const [step, setStep] = useState(1);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const bySlot = new Map<string, StampedPhoto>();
+  for (const p of photos) {
+    const k = `${p.fat}:${p.seq}`;
+    if (p.fat && !bySlot.has(k)) bySlot.set(k, p);
+  }
+  const lines = Array.from(new Set(fats.map((f) => f.line || "-"))).sort();
+  const total = fats.length * 2;
+  const done = fats.reduce((n, f) => n + (bySlot.has(`${f.id}:1`) ? 1 : 0) + (bySlot.has(`${f.id}:2`) ? 1 : 0), 0);
+  const SHOWN = 3;
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold">
+        2. OTDR core keluar ke FAT <span className="text-xs font-normal text-muted">({done}/{total || "?"})</span>
+      </h3>
+      <div className="bg-[#F3F4F6] rounded-lg p-1.5 flex flex-col gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] font-bold tracking-wide px-0.5">LANGKAH</span>
+          {OTDR_STEPS.map((_, i) => {
+            const n = i + 1;
+            const on = n === step;
+            const past = n < step;
+            return (
+              <button
+                key={n}
+                type="button"
+                aria-label={`Langkah ${n}`}
+                aria-current={on ? "step" : undefined}
+                onClick={() => setStep(n)}
+                className={`flex-1 min-h-11 rounded-lg border text-xs font-bold ${on ? "bg-ink text-white border-ink" : past ? "bg-okbg text-ok border-ok" : "bg-card text-subtle border-border"}`}
+              >
+                {past ? "✓" : n}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-xs leading-snug">
+          <b>Langkah {step}/4 · {OTDR_STEPS[step - 1].t}.</b> {OTDR_STEPS[step - 1].d}
+        </p>
+        <div className="flex gap-1.5">
+          <button type="button" disabled={step === 1} onClick={() => setStep(step - 1)} className="flex-1 min-h-11 rounded-lg border border-border bg-card text-xs font-semibold disabled:text-faint">
+            ‹ Sebelumnya
+          </button>
+          <button type="button" disabled={step === 4} onClick={() => setStep(step + 1)} className="flex-1 min-h-11 rounded-lg bg-ink text-white text-xs font-semibold disabled:opacity-40">
+            {step === 4 ? "Selesai" : "Berikutnya ›"}
+          </button>
+        </div>
+      </div>
+      {fats.length === 0 && <p className="text-xs text-faint">Belum ada titik FAT di proyek ini (impor KMZ dulu).</p>}
+      {lines.map((ln) => {
+        const list = fats.filter((f) => (f.line || "-") === ln);
+        const lineDone = list.reduce((n, f) => n + (bySlot.has(`${f.id}:1`) ? 1 : 0) + (bySlot.has(`${f.id}:2`) ? 1 : 0), 0);
+        const open = expanded[ln];
+        const shown = open ? list : list.slice(0, SHOWN);
+        return (
+          <div key={ln} className="flex flex-col gap-1.5">
+            <div className="flex items-baseline justify-between text-xs">
+              <b>Line {ln} <span className="font-normal text-muted">· {list.length} FAT</span></b>
+              <span className="text-muted">{lineDone}/{list.length * 2}</span>
+            </div>
+            <div className="h-1 rounded bg-border">
+              <div className="h-1 rounded bg-ok" style={{ width: `${list.length ? (lineDone / (list.length * 2)) * 100 : 0}%` }} />
+            </div>
+            {shown.map((f) => (
+              <div key={f.id} className="border border-border rounded-lg bg-card p-1.5 flex flex-col gap-1">
+                <p className="text-xs font-bold">FAT {f.code}</p>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {[1, 2].map((core) => (
+                    <StampedPhotoSlot
+                      key={core}
+                      projectId={projectId}
+                      assetId={fdt.id}
+                      fatId={f.id}
+                      purpose="fdt_otdr"
+                      seq={core}
+                      withOtdr
+                      compact
+                      label={`${f.code} core ${core}`}
+                      photo={bySlot.get(`${f.id}:${core}`) || null}
+                      allowGallery={isAdmin}
+                      canDelete={canDelete}
+                      onChange={onChange}
+                      stampTitle={stampTitle}
+                      toleranceM={toleranceM}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+            {list.length > SHOWN && (
+              <button type="button" onClick={() => setExpanded({ ...expanded, [ln]: !open })} className="min-h-11 rounded-lg border border-border bg-card text-xs font-semibold">
+                {open ? "Ringkas daftar" : `Tampilkan ${list.length - SHOWN} FAT lagi`}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -208,7 +359,8 @@ export function RfsChecklist({ projectId, canComplete }: { projectId: string; ca
           <li key={i.key} className="flex items-start gap-2 text-xs">
             <span className={`mt-0.5 ${i.done ? "text-ok" : "text-faint"}`}>{i.done ? "✓" : "○"}</span>
             <span className="flex-1">
-              {i.label} <span className="text-faint">· {i.detail}</span>
+              {i.label}
+              {i.optional ? " (opsional)" : ""} <span className="text-faint">· {i.detail}</span>
             </span>
           </li>
         ))}

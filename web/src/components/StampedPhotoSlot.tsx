@@ -11,6 +11,9 @@ export type StampedPhoto = RecordModel & {
   purpose?: string;
   seq?: number;
   value_dbm?: number;
+  fat?: string;
+  length_km?: number;
+  loss_db?: number;
   distance_m?: number;
   far?: boolean;
   accuracy_m?: number;
@@ -24,6 +27,14 @@ export type PhotoCheck = { ok: boolean; label: string };
 
 /** Validasi foto berstempel: GPS ada, jarak ke titik ≤ toleransi, (nilai dBm terisi). */
 export function validatePhoto(p: StampedPhoto, toleranceM: number, withDbm: boolean, minDbm?: number | null): PhotoCheck[] {
+  const checks = validateBase(p, toleranceM, withDbm, minDbm);
+  if (p.purpose === "fdt_otdr") {
+    const has = p.length_km != null && p.length_km > 0 && p.loss_db != null;
+    checks.push({ ok: has, label: has ? `OTDR: ${p.length_km} km · ${p.loss_db} dB` : "Panjang/redaman OTDR belum diisi" });
+  }
+  return checks;
+}
+function validateBase(p: StampedPhoto, toleranceM: number, withDbm: boolean, minDbm?: number | null): PhotoCheck[] {
   const hasPos = !!(p.pos && (p.pos.lat !== 0 || p.pos.lon !== 0));
   if (p.source === "gallery") {
     // diunggah admin dari file/tempel — GPS tidak diwajibkan, tanggung jawab admin
@@ -87,6 +98,9 @@ export function StampedPhotoSlot({
   purpose,
   label,
   seq,
+  fatId,
+  withOtdr = false,
+  compact = false,
   withDbm = false,
   photo,
   allowGallery = false,
@@ -98,9 +112,14 @@ export function StampedPhotoSlot({
 }: {
   projectId: string;
   assetId: string;
-  purpose: "fdt_feeder" | "fdt_finish" | "fdt_opm";
+  purpose: "fdt_feeder" | "fdt_finish" | "fdt_opm" | "fdt_otdr";
   label: string;
   seq?: number;
+  /** foto OTDR: FAT tujuan; isi panjang (km) & redaman (dB) sesuai layar */
+  fatId?: string;
+  withOtdr?: boolean;
+  /** tampilan ringkas (daftar FAT banyak) */
+  compact?: boolean;
   withDbm?: boolean;
   photo?: StampedPhoto | null;
   allowGallery?: boolean;
@@ -115,6 +134,8 @@ export function StampedPhotoSlot({
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [dbm, setDbm] = useState("");
+  const [lenKm, setLenKm] = useState("");
+  const [lossDb, setLossDb] = useState("");
   const [pending, setPending] = useState<{ file: File | Blob; source: "camera" | "gallery" } | null>(null);
   const [ocrNote, setOcrNote] = useState("");
   const [delAsk, setDelAsk] = useState(false);
@@ -122,7 +143,7 @@ export function StampedPhotoSlot({
   const galRef = useRef<HTMLInputElement>(null);
   const id = `${purpose}-${seq ?? 0}-${assetId}`;
 
-  async function doUpload(file: File | Blob, source: "camera" | "gallery", dbmValue?: number) {
+  async function doUpload(file: File | Blob, source: "camera" | "gallery", dbmValue?: number, otdr?: { length: number; loss: number }) {
     setErr("");
     setBusy(source === "camera" ? "Mengambil posisi GPS..." : "Menyiapkan...");
     try {
@@ -142,6 +163,7 @@ export function StampedPhotoSlot({
       else lines.push("diunggah admin dari file");
       if (place) lines.push(place);
       if (dbmValue != null && !Number.isNaN(dbmValue)) lines.push(`OPM ${dbmValue} dBm`);
+      if (otdr) lines.push(`OTDR ${otdr.length} km · ${otdr.loss} dB`);
       const stamped = await stampPhoto(file, lines);
       setBusy("Mengunggah...");
       const phash = await dhash(stamped);
@@ -155,6 +177,11 @@ export function StampedPhotoSlot({
       form.append("purpose", purpose);
       if (seq != null) form.append("seq", String(seq));
       if (dbmValue != null && !Number.isNaN(dbmValue)) form.append("value_dbm", String(dbmValue));
+      if (fatId) form.append("fat", fatId);
+      if (otdr) {
+        form.append("length_km", String(otdr.length));
+        form.append("loss_db", String(otdr.loss));
+      }
       form.append("taken_at", now.toISOString());
       if (pos) {
         form.append("pos", JSON.stringify({ lon: pos.coords.longitude, lat: pos.coords.latitude }));
@@ -166,6 +193,8 @@ export function StampedPhotoSlot({
       await pb().collection("photos").create(form);
       setPending(null);
       setDbm("");
+      setLenKm("");
+      setLossDb("");
       setOcrNote("");
       onChange();
     } catch (e) {
@@ -200,6 +229,13 @@ export function StampedPhotoSlot({
   }
 
   function handleFile(f: File | Blob, source: "camera" | "gallery") {
+    if (withOtdr) {
+      setPending({ file: f, source });
+      setLenKm("");
+      setLossDb("");
+      setOcrNote("Isi panjang (km) dan redaman link (dB) persis seperti layar OTDR.");
+      return;
+    }
     if (withDbm) {
       // baca angka layar OPM dari foto (OCR), isi otomatis, teknisi memastikan
       setPending({ file: f, source });
@@ -236,8 +272,8 @@ export function StampedPhotoSlot({
   const valid = !!photo && checks.every((c) => c.ok);
 
   return (
-    <div className={`bg-card border rounded-xl p-3 flex gap-3 ${photo ? (valid ? "border-ok" : "border-warn") : "border-border"}`}>
-      <div className="w-24 h-24 rounded-lg bg-[#EEF0F2] overflow-hidden shrink-0 relative">
+    <div className={`bg-card border rounded-xl ${compact ? "p-2 gap-2" : "p-3 gap-3"} flex ${photo ? (valid ? "border-ok" : "border-warn") : "border-border"}`}>
+      <div className={`${compact ? "w-14 h-14" : "w-24 h-24"} rounded-lg bg-[#EEF0F2] overflow-hidden shrink-0 relative`}>
         {photo ? (
           <a href={fileUrl(photo, photo.file)} target="_blank" rel="noreferrer">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -246,14 +282,14 @@ export function StampedPhotoSlot({
         ) : (
           <span className="absolute inset-0 flex items-center justify-center text-2xl text-faint">📷</span>
         )}
-        {photo && (
+        {photo && !compact && (
           <span className={`absolute bottom-1 left-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ${valid ? "bg-ok text-white" : "bg-warn text-white"}`}>
             {valid ? "✓ Valid" : "⚠ Tidak valid"}
           </span>
         )}
       </div>
       <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-        <p className="text-sm font-semibold flex items-center gap-1.5">
+        <p className={`${compact ? "text-xs" : "text-sm"} font-semibold flex items-center gap-1.5`}>
           {photo && <span className={valid ? "text-ok" : "text-warn"}>{valid ? "✓" : "⚠"}</span>}
           {label}
         </p>
@@ -263,7 +299,7 @@ export function StampedPhotoSlot({
               {photo.taken_at ? new Date(photo.taken_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : ""}
               {photo.place ? ` · ${photo.place}` : ""}
             </li>
-            {checks.map((c, i) => (
+            {checks.filter((c) => !compact || !c.ok || c.label.startsWith("OTDR")).map((c, i) => (
               <li key={i} className={c.ok ? "text-ok" : "text-warn"}>
                 {c.ok ? "✓" : "✗"} {c.label}
               </li>
@@ -271,11 +307,27 @@ export function StampedPhotoSlot({
             {!valid && <li className="text-warn font-semibold">Foto ulang di lokasi titik agar valid.</li>}
           </ul>
         ) : (
-          <p className="text-xs text-faint">Belum ada foto. Ambil dari kamera di lokasi — posisi GPS ikut tersimpan.</p>
+          <p className="text-xs text-faint">{compact ? "Belum difoto." : "Belum ada foto. Ambil dari kamera di lokasi — posisi GPS ikut tersimpan."}</p>
         )}
 
         {pending && ocrNote && <p className="text-xs text-subtle">{ocrNote}</p>}
-        {pending && (
+        {pending && withOtdr && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input autoFocus type="number" step="0.0001" inputMode="decimal" value={lenKm} onChange={(e) => setLenKm(e.target.value)} placeholder="panjang km" aria-label="Panjang km" className="border border-border rounded-lg px-2 py-1.5 text-sm bg-card w-28" />
+            <input type="number" step="0.01" inputMode="decimal" value={lossDb} onChange={(e) => setLossDb(e.target.value)} placeholder="redaman dB" aria-label="Redaman dB" className="border border-border rounded-lg px-2 py-1.5 text-sm bg-card w-28" />
+            <button
+              onClick={() => doUpload(pending.file, pending.source, undefined, { length: Number(lenKm), loss: Number(lossDb) })}
+              disabled={!(Number(lenKm) > 0) || lossDb === "" || busy !== ""}
+              className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-ink text-white disabled:opacity-50"
+            >
+              Simpan
+            </button>
+            <button onClick={() => { setPending(null); setOcrNote(""); }} className="text-xs text-subtle">
+              Batal
+            </button>
+          </div>
+        )}
+        {pending && !withOtdr && (
           <div className="flex items-center gap-2">
             <input
               autoFocus

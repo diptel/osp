@@ -158,16 +158,28 @@ function rfsChecklist(app, pid) {
   let feederDone = 0
   for (let i = 1; i <= feederNeed; i++) if (seqs[i]) feederDone++
 
+  // OTDR FDT→FAT: tiap FAT butuh 2 core (seq 1 & 2) dengan foto valid
+  const otdrOk = {}
+  let otdrDone = 0
+  for (const ph of app.findRecordsByFilter("photos", "project = {:p} && purpose = 'fdt_otdr'", "", 0, 0, { p: pid }).filter(okPhoto)) {
+    const key = ph.getString("fat") + ":" + ph.getInt("seq")
+    if (!otdrOk[key]) { otdrOk[key] = true; otdrDone++ }
+  }
+  const otdrNeed = fats.length * 2
+
   const items = [
     { key: "fat_verified", label: "Semua port FAT terverifikasi QC", done: fats.length > 0 && fatsVerified === fats.length, detail: `${fatsVerified}/${fats.length} FAT` },
     { key: "fat_finish", label: "Foto Finish tiap FAT", done: fats.length > 0 && fatsWithPhoto === fats.length, detail: `${fatsWithPhoto}/${fats.length} FAT` },
     { key: "fdt_feeder", label: "Foto core feeder masuk FDT (valid)", done: feederNeed > 0 && feederDone >= feederNeed, detail: feederNeed ? `${feederDone}/${feederNeed} core` : "jumlah core feeder belum diisi admin" },
+    // informasi saja (tidak menghalangi Finish RFS): proyek lama belum punya foto OTDR
+    { key: "fdt_otdr", label: "Foto OTDR core keluar ke FAT", done: otdrNeed > 0 && otdrDone >= otdrNeed, optional: true,
+      detail: `${otdrDone}/${otdrNeed} core` },
     { key: "fdt_finish", label: "Foto akhir FDT (luar) + layar OPM 1 port", done: fdtFinish > 0 && fdtOpm.length > 0,
       detail: fdtFinish ? (fdtOpm.length ? `${fdtOpm[0].getFloat("value_dbm")} dBm` : (fdtOpmBelow ? `${fdtOpmAll[0].getFloat("value_dbm")} dBm di bawah batas ${minDbm} dBm` : "foto ada, nilai dBm belum diisi"))
                         : (fdtFinishFar ? "foto ada tapi tidak valid (jauh dari titik FDT) — foto ulang di lokasi" : "belum ada") },
   ]
   return { status: project.getString("status"), feeder_cores: feederNeed, opm_limit_enabled: limitOn, opm_min_dbm: minDbm,
-           fats: fatRows, items, complete: items.every((i) => i.done) }
+           fats: fatRows, items, complete: items.every((i) => i.done || i.optional) }
 }
 
 module.exports = { distanceM, hamming, assetPos, geo, isStaff, packageProgress, projectCost, rfsChecklist, DUP_BITS: 5 }
