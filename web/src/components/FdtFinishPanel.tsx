@@ -134,8 +134,9 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex gap-1.5">
+      <div className="relative bg-card border border-border rounded-xl pt-2.5 pb-1.5 px-1 shadow-sm">
+        <div className="absolute left-[16.6%] right-[16.6%] top-[22px] h-0.5 bg-border" aria-hidden />
+        <div className="relative flex">
           {stepInfo.map((si, i) => {
             const n = i + 1;
             const on = n === step;
@@ -144,12 +145,17 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
                 key={n}
                 type="button"
                 aria-current={on ? "step" : undefined}
+                aria-label={`Step ${n}: ${si.t}`}
                 onClick={() => setStep(n)}
-                className={`flex-1 min-h-11 rounded-lg border px-1 py-1 text-center leading-tight ${on ? "bg-ink text-white border-ink" : si.ok ? "bg-okbg text-ok border-ok" : "bg-card text-subtle border-border"}`}
+                className="flex-1 min-h-14 flex flex-col items-center gap-1"
               >
-                <span className="block text-[10px] font-semibold opacity-80">Step {n} {si.ok && !on ? "✓" : ""}</span>
-                <span className="block text-[11px] font-bold">{si.t}</span>
-                <span className="block text-[10px]">{si.c}</span>
+                <span
+                  className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-bold ${on ? "bg-ink border-ink text-white" : si.ok ? "bg-ok border-ok text-white" : "bg-card border-line2 text-subtle"}`}
+                >
+                  {si.ok && !on ? "✓" : n}
+                </span>
+                <span className={`text-[11px] font-bold ${on ? "text-ink" : "text-subtle"}`}>{si.t}</span>
+                <span className="text-[10px] text-muted">{si.c}</span>
               </button>
             );
           })}
@@ -229,7 +235,7 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
   );
 }
 
-/** Langkah 2: OTDR dari FDT ke tiap FAT — 2 core per FAT, dikelompokkan per line. */
+/** Langkah 2: OTDR dari FDT ke tiap FAT — semua FAT per line (tab Line), 2 core per FAT. */
 function OtdrSection({
   fdt,
   fats,
@@ -251,44 +257,83 @@ function OtdrSection({
   stampTitle: string;
   toleranceM: number;
 }) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [line, setLine] = useState("");
+  const [open, setOpen] = useState("");
   const bySlot = new Map<string, StampedPhoto>();
   for (const p of photos) {
     const k = `${p.fat}:${p.seq}`;
     if (p.fat && !bySlot.has(k)) bySlot.set(k, p);
   }
-  const lines = Array.from(new Set(fats.map((f) => f.line || "-"))).sort();
+  const lines = Array.from(new Set(fats.map((f) => f.line || "—"))).sort();
+  const cur = line && lines.includes(line) ? line : lines[0] || "";
+  const coreCount = (f: Fat) => (bySlot.has(`${f.id}:1`) ? 1 : 0) + (bySlot.has(`${f.id}:2`) ? 1 : 0);
   const total = fats.length * 2;
-  const done = fats.reduce((n, f) => n + (bySlot.has(`${f.id}:1`) ? 1 : 0) + (bySlot.has(`${f.id}:2`) ? 1 : 0), 0);
-  const SHOWN = 3;
+  const done = fats.reduce((n, f) => n + coreCount(f), 0);
+  const list = fats.filter((f) => (f.line || "—") === cur);
+  const lineDone = list.reduce((n, f) => n + coreCount(f), 0);
 
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">
-        2. OTDR core keluar ke FAT <span className="text-xs font-normal text-muted">({done}/{total || "?"})</span>
-      </h3>
-      <p className="text-xs text-faint -mt-1">
-        Colok OTDR ke port output FDT yang menuju FAT, ukur core 1 lalu core 2 (1310 nm), foto layar dari kamera, lalu isi panjang (km) dan redaman (dB) sesuai layar.
-      </p>
+    <section className="flex flex-col gap-2 bg-card border border-border rounded-xl p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">2. OTDR core keluar ke FAT</h3>
+          <p className="text-xs text-faint mt-0.5">
+            Ukur dari FDT: core 1 lalu core 2 (1310 nm), foto layar OTDR dari kamera, isi panjang (km) dan redaman (dB). Ketuk FAT untuk membuka slot fotonya.
+          </p>
+        </div>
+        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EEF0F2] text-subtle shrink-0">{done}/{total || "?"}</span>
+      </div>
       {fats.length === 0 && <p className="text-xs text-faint">Belum ada titik FAT di proyek ini (impor KMZ dulu).</p>}
-      {lines.map((ln) => {
-        const list = fats.filter((f) => (f.line || "-") === ln);
-        const lineDone = list.reduce((n, f) => n + (bySlot.has(`${f.id}:1`) ? 1 : 0) + (bySlot.has(`${f.id}:2`) ? 1 : 0), 0);
-        const open = expanded[ln];
-        const shown = open ? list : list.slice(0, SHOWN);
-        return (
-          <div key={ln} className="flex flex-col gap-1.5">
-            <div className="flex items-baseline justify-between text-xs">
-              <b>Line {ln} <span className="font-normal text-muted">· {list.length} FAT</span></b>
-              <span className="text-muted">{lineDone}/{list.length * 2}</span>
-            </div>
-            <div className="h-1 rounded bg-border">
-              <div className="h-1 rounded bg-ok" style={{ width: `${list.length ? (lineDone / (list.length * 2)) * 100 : 0}%` }} />
-            </div>
-            {shown.map((f) => (
-              <div key={f.id} className="border border-border rounded-lg bg-card p-1.5 flex flex-col gap-1">
-                <p className="text-xs font-bold">FAT {f.code}</p>
-                <div className="grid grid-cols-1 gap-1.5">
+      {lines.length > 1 && (
+        <div className="grid gap-1 p-1 bg-ink rounded-lg" style={{ gridTemplateColumns: `repeat(${lines.length}, minmax(0,1fr))` }}>
+          {lines.map((l) => (
+            <button
+              key={l}
+              type="button"
+              onClick={() => { setLine(l); setOpen(""); }}
+              className={`text-xs font-semibold min-h-10 rounded-md ${cur === l ? "bg-white text-ink" : "text-line2"}`}
+            >
+              Line {l} · {fats.filter((f) => (f.line || "—") === l).length} FAT
+            </button>
+          ))}
+        </div>
+      )}
+      {list.length > 0 && (
+        <>
+          <div className="flex items-baseline justify-between text-xs">
+            <b>Line {cur}</b>
+            <span className="text-muted font-semibold">{lineDone}/{list.length * 2} foto</span>
+          </div>
+          <div className="h-1.5 rounded bg-border">
+            <div className="h-1.5 rounded bg-ok" style={{ width: `${(lineDone / (list.length * 2)) * 100}%` }} />
+          </div>
+        </>
+      )}
+      <ul className="flex flex-col gap-2">
+        {list.map((f) => {
+          const n = coreCount(f);
+          const isOpen = open === f.id;
+          const dot = n === 2 ? "bg-ok" : n === 1 ? "bg-warn" : "bg-faint";
+          return (
+            <li key={f.id} className="border border-border rounded-xl bg-card overflow-hidden">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpen(isOpen ? "" : f.id)}
+                className="w-full min-h-14 px-3 py-2 flex items-center gap-3 text-left"
+              >
+                <span className={`w-3 h-3 rounded-full shrink-0 ${dot}`} />
+                <span className="flex-1 min-w-0">
+                  <span className="font-mono text-[15px] font-semibold block">{f.code}</span>
+                  <span className="text-xs text-muted block">
+                    {n === 2 ? "Lengkap 2 core" : n === 1 ? `Kurang core ${bySlot.has(`${f.id}:1`) ? 2 : 1}` : "Belum diukur"}
+                  </span>
+                </span>
+                <span className="font-mono text-sm font-semibold">{n}/2</span>
+                <span className="text-faint text-xs w-3">{isOpen ? "▾" : "▸"}</span>
+              </button>
+              {isOpen && (
+                <div className="grid grid-cols-1 gap-2 px-3 pb-3">
                   {[1, 2].map((core) => (
                     <StampedPhotoSlot
                       key={core}
@@ -309,16 +354,11 @@ function OtdrSection({
                     />
                   ))}
                 </div>
-              </div>
-            ))}
-            {list.length > SHOWN && (
-              <button type="button" onClick={() => setExpanded({ ...expanded, [ln]: !open })} className="min-h-11 rounded-lg border border-border bg-card text-xs font-semibold">
-                {open ? "Ringkas daftar" : `Tampilkan ${list.length - SHOWN} FAT lagi`}
-              </button>
-            )}
-          </div>
-        );
-      })}
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
