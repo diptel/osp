@@ -29,6 +29,7 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
   const [coresInput, setCoresInput] = useState("");
   const [msg, setMsg] = useState("");
   const [fats, setFats] = useState<Fat[]>([]);
+  const [step, setStep] = useState(1);
 
   const load = useCallback(() => {
     pb()
@@ -96,6 +97,14 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
   const feederBySeq = new Map<number, StampedPhoto>();
   for (const p of byPurpose("fdt_feeder")) if (p.seq != null && !feederBySeq.has(p.seq)) feederBySeq.set(p.seq, p);
   const fdtFinish = byPurpose("fdt_finish")[0] || null;
+  const otdrDone = new Set(
+    byPurpose("fdt_otdr").filter((p) => p.fat && (p.seq === 1 || p.seq === 2) && fats.some((f) => f.id === p.fat)).map((p) => `${p.fat}:${p.seq}`)
+  ).size;
+  const stepInfo = [
+    { t: "Core feeder masuk FDT", c: `${Math.min(feederBySeq.size, feederCores)}/${feederCores || "?"}`, ok: feederCores > 0 && feederBySeq.size >= feederCores },
+    { t: "OTDR keluar ke FAT", c: `${otdrDone}/${fats.length * 2 || "?"}`, ok: fats.length > 0 && otdrDone >= fats.length * 2 },
+    { t: "Foto akhir FDT", c: `${fdtFinish ? 1 : 0}/1`, ok: !!fdtFinish },
+  ];
   const role = currentUser()?.role;
   const canDelete = isAdmin || role === "qc";
 
@@ -125,6 +134,29 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
         )}
       </div>
 
+      <div className="flex flex-col gap-1.5">
+        <div className="flex gap-1.5">
+          {stepInfo.map((si, i) => {
+            const n = i + 1;
+            const on = n === step;
+            return (
+              <button
+                key={n}
+                type="button"
+                aria-current={on ? "step" : undefined}
+                onClick={() => setStep(n)}
+                className={`flex-1 min-h-11 rounded-lg border px-1 py-1 text-center leading-tight ${on ? "bg-ink text-white border-ink" : si.ok ? "bg-okbg text-ok border-ok" : "bg-card text-subtle border-border"}`}
+              >
+                <span className="block text-[10px] font-semibold opacity-80">Step {n} {si.ok && !on ? "✓" : ""}</span>
+                <span className="block text-[11px] font-bold">{si.t}</span>
+                <span className="block text-[10px]">{si.c}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {step === 1 && (
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">
           1. Core feeder masuk FDT{" "}
@@ -157,6 +189,9 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
         ))}
         {msg && <p className="text-xs text-subtle">{msg}</p>}
       </section>
+      )}
+
+      {step === 2 && (
 
       <OtdrSection
         fdt={fdt}
@@ -169,7 +204,9 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
         stampTitle={`${clusterId} FDT ${fdt.code}`}
         toleranceM={tolerance}
       />
+      )}
 
+      {step === 3 && (
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">3. Foto akhir FDT (luar) + redaman OPM 1 port</h3>
         <p className="text-xs text-faint -mt-1">
@@ -178,16 +215,19 @@ export function FdtFinishPanel({ projectId, isAdmin = false }: { projectId: stri
         </p>
         <StampedPhotoSlot projectId={projectId} assetId={fdt.id} purpose="fdt_finish" label="FDT luar + OPM 1 port" withDbm photo={fdtFinish} allowGallery={isAdmin} canDelete={canDelete} onChange={load} stampTitle={`${clusterId} FDT ${fdt.code}`} toleranceM={tolerance} minDbm={minDbm} />
       </section>
+      )}
+
+      <div className="flex gap-1.5">
+        <button type="button" disabled={step === 1} onClick={() => setStep(step - 1)} className="flex-1 min-h-11 rounded-lg border border-border bg-card text-xs font-semibold disabled:text-faint">
+          ‹ Step {step - 1 || ""}
+        </button>
+        <button type="button" disabled={step === 3} onClick={() => setStep(step + 1)} className="flex-1 min-h-11 rounded-lg bg-ink text-white text-xs font-semibold disabled:opacity-40">
+          Step {step === 3 ? "" : step + 1} ›
+        </button>
+      </div>
     </div>
   );
 }
-
-const OTDR_STEPS = [
-  { t: "Pilih FAT", d: "Colok OTDR ke port output FDT yang menuju FAT yang akan diukur, lalu pilih FAT itu di daftar." },
-  { t: "Ukur 2 core", d: "Ukur core 1 lalu core 2 pada 1310 nm. Tunggu hasil tampil penuh di layar sebelum difoto." },
-  { t: "Foto layar OTDR", d: "Foto dari kamera aplikasi. Tanggal dan koordinat GPS ditempel otomatis ke foto." },
-  { t: "Isi panjang & redaman", d: "Isi panjang (km) dan redaman link (dB) persis seperti layar OTDR." },
-];
 
 /** Langkah 2: OTDR dari FDT ke tiap FAT — 2 core per FAT, dikelompokkan per line. */
 function OtdrSection({
@@ -211,7 +251,6 @@ function OtdrSection({
   stampTitle: string;
   toleranceM: number;
 }) {
-  const [step, setStep] = useState(1);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const bySlot = new Map<string, StampedPhoto>();
   for (const p of photos) {
@@ -228,39 +267,9 @@ function OtdrSection({
       <h3 className="text-sm font-semibold">
         2. OTDR core keluar ke FAT <span className="text-xs font-normal text-muted">({done}/{total || "?"})</span>
       </h3>
-      <div className="bg-[#F3F4F6] rounded-lg p-1.5 flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-bold tracking-wide px-0.5">LANGKAH</span>
-          {OTDR_STEPS.map((_, i) => {
-            const n = i + 1;
-            const on = n === step;
-            const past = n < step;
-            return (
-              <button
-                key={n}
-                type="button"
-                aria-label={`Langkah ${n}`}
-                aria-current={on ? "step" : undefined}
-                onClick={() => setStep(n)}
-                className={`flex-1 min-h-11 rounded-lg border text-xs font-bold ${on ? "bg-ink text-white border-ink" : past ? "bg-okbg text-ok border-ok" : "bg-card text-subtle border-border"}`}
-              >
-                {past ? "✓" : n}
-              </button>
-            );
-          })}
-        </div>
-        <p className="text-xs leading-snug">
-          <b>Langkah {step}/4 · {OTDR_STEPS[step - 1].t}.</b> {OTDR_STEPS[step - 1].d}
-        </p>
-        <div className="flex gap-1.5">
-          <button type="button" disabled={step === 1} onClick={() => setStep(step - 1)} className="flex-1 min-h-11 rounded-lg border border-border bg-card text-xs font-semibold disabled:text-faint">
-            ‹ Sebelumnya
-          </button>
-          <button type="button" disabled={step === 4} onClick={() => setStep(step + 1)} className="flex-1 min-h-11 rounded-lg bg-ink text-white text-xs font-semibold disabled:opacity-40">
-            {step === 4 ? "Selesai" : "Berikutnya ›"}
-          </button>
-        </div>
-      </div>
+      <p className="text-xs text-faint -mt-1">
+        Colok OTDR ke port output FDT yang menuju FAT, ukur core 1 lalu core 2 (1310 nm), foto layar dari kamera, lalu isi panjang (km) dan redaman (dB) sesuai layar.
+      </p>
       {fats.length === 0 && <p className="text-xs text-faint">Belum ada titik FAT di proyek ini (impor KMZ dulu).</p>}
       {lines.map((ln) => {
         const list = fats.filter((f) => (f.line || "-") === ln);
