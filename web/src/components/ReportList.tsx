@@ -13,6 +13,7 @@ const KIND_LABEL: Record<string, string> = {
   manajemen: "Laporan Manajemen Proyek",
   atp_form: "Form ATP E2E",
   fdt_finish: "Rekap Finish FDT",
+  otdr_zip: "ZIP Foto OTDR FDT-FAT",
 };
 
 /**
@@ -27,7 +28,7 @@ export function ReportList({
   canGenerate = true,
 }: {
   projectId: string;
-  kind?: "opm" | "fat_finish" | "manajemen" | "atp_form" | "fdt_finish";
+  kind?: "opm" | "fat_finish" | "manajemen" | "atp_form" | "fdt_finish" | "otdr_zip";
   canDelete?: boolean;
   canGenerate?: boolean;
 }) {
@@ -164,7 +165,7 @@ export function ReportList({
                 href={pb().files.getURL(r, r.file, { download: true })}
                 download={r.file}
                 className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-ink text-white shrink-0"
-                title="Unduh PDF"
+                title={kind === "otdr_zip" ? "Unduh ZIP" : "Unduh PDF"}
               >
                 ⬇ Unduh
               </a>

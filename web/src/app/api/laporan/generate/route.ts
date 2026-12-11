@@ -25,6 +25,7 @@ import {
 import type { AppUser } from "@/lib/pocketbase";
 import { fetchManajemenData, buildManajemenReportPdf } from "@/lib/manajemenReportPdf";
 import { fetchAtpFormData, buildAtpFormPdf } from "@/lib/atpFormPdf";
+import { buildOtdrZip } from "@/lib/otdrZip";
 
 export const runtime = "nodejs";
 
@@ -36,6 +37,7 @@ const KIND_LABEL: Record<string, string> = {
   manajemen: "Laporan Manajemen Proyek",
   atp_form: "Form ATP E2E",
   fdt_finish: "Rekap Finish FDT",
+  otdr_zip: "ZIP Foto OTDR FDT-FAT",
 };
 
 export async function POST(req: NextRequest) {
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Body request tidak valid." }, { status: 400 });
   }
   const { projectId } = body;
-  const KINDS = ["opm", "fat_finish", "manajemen", "atp_form", "fdt_finish"] as const;
+  const KINDS = ["opm", "fat_finish", "manajemen", "atp_form", "fdt_finish", "otdr_zip"] as const;
   const kind = (KINDS as readonly string[]).includes(body.kind || "") ? (body.kind as (typeof KINDS)[number]) : "opm";
   if (!projectId) {
     return NextResponse.json({ error: "projectId wajib diisi." }, { status: 400 });
@@ -73,10 +75,20 @@ export async function POST(req: NextRequest) {
 
     const stamp = new Date().toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
     let bytes: ArrayBuffer;
+    let isZip = false;
     let label: string;
     let clusterName = "";
 
-    if (kind === "fdt_finish") {
+    if (kind === "otdr_zip") {
+      const z = await buildOtdrZip(projectId, client, liveToken);
+      if (z.count === 0) {
+        return NextResponse.json({ error: "Belum ada foto OTDR core keluar ke FAT yang diunggah." }, { status: 400 });
+      }
+      bytes = z.bytes.buffer.slice(z.bytes.byteOffset, z.bytes.byteOffset + z.bytes.byteLength) as ArrayBuffer;
+      isZip = true;
+      label = `${KIND_LABEL[kind]} — ${z.count} foto — ${stamp}`;
+      clusterName = z.clusterName;
+    } else if (kind === "fdt_finish") {
       const data = await fetchFdtFinishReportData(projectId, client);
       if (!data.finish && data.feeder.length === 0) {
         return NextResponse.json({ error: "Belum ada foto Finish FDT yang diunggah." }, { status: 400 });
@@ -151,8 +163,8 @@ export async function POST(req: NextRequest) {
     form.append("label", label);
     form.append(
       "file",
-      new Blob([byteArr], { type: "application/pdf" }),
-      `${KIND_LABEL[kind]}-${clusterName || projectId}-${Date.now()}.pdf`
+      new Blob([byteArr], { type: isZip ? "application/zip" : "application/pdf" }),
+      `${KIND_LABEL[kind]}-${clusterName || projectId}-${Date.now()}.${isZip ? "zip" : "pdf"}`
     );
     form.append("generated_by", user.id);
 

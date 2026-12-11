@@ -68,6 +68,11 @@ export default function LaporanPage() {
               <p className="text-xs text-muted">Foto core feeder masuk FDT, foto akhir FDT luar + layar OPM 1 port, dengan stempel GPS.</p>
               <ReportList projectId={String(projectId)} kind="fdt_finish" canGenerate={false} />
             </section>
+            <section className="flex flex-col gap-2 border-t border-border pt-4">
+              <h2 className="text-sm font-semibold">ZIP Foto OTDR FDT → FAT</h2>
+              <p className="text-xs text-muted">Folder per line berisi foto layar OTDR dengan nama kode FAT + core, plus rekap CSV.</p>
+              <ReportList projectId={String(projectId)} kind="otdr_zip" canGenerate={false} />
+            </section>
           </div>
         ) : (
           <ReportList projectId={String(projectId)} kind={tab} canGenerate={false} />
