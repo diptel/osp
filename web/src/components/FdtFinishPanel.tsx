@@ -278,7 +278,7 @@ function OtdrSection({
         <div>
           <h3 className="text-sm font-semibold">2. OTDR core keluar ke FAT</h3>
           <p className="text-xs text-faint mt-0.5">
-            Ukur dari FDT: core 1 lalu core 2 (1310 nm), foto layar OTDR dari kamera, isi panjang (km) dan redaman (dB). Ketuk FAT untuk membuka slot fotonya.
+            Ukur dari FDT: core 1 lalu core 2 (1310 nm), foto layar OTDR dari kamera, lalu isi panjang (km). Ketuk FAT untuk membuka slot fotonya.
           </p>
         </div>
         <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EEF0F2] text-subtle shrink-0">{done}/{total || "?"}</span>
@@ -369,6 +369,7 @@ export function RfsChecklist({ projectId, canComplete }: { projectId: string; ca
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [ask, setAsk] = useState(false);
+  const [open, setOpen] = useState(false);
 
   const load = useCallback(() => {
     pb()
@@ -397,23 +398,28 @@ export function RfsChecklist({ projectId, canComplete }: { projectId: string; ca
   const alreadyAtp = ["atp", "revisi_atp", "lunas", "selesai"].includes(st.status);
   return (
     <div className="bg-card border border-border rounded-xl p-3 flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-semibold">Checklist Finish RFS</p>
-        <span className={`text-xs font-semibold px-2 py-0.5 rounded-md ${st.complete ? "bg-okbg text-ok" : "bg-[#EEF0F2] text-subtle"}`}>
-          {alreadyAtp ? `Tahap ${st.status.toUpperCase()}` : st.complete ? "Lengkap" : `${st.items.filter((i) => i.done).length}/${st.items.length}`}
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center justify-between w-full min-h-11 text-left">
+        <span className="text-sm font-semibold">Checklist Finish RFS</span>
+        <span className="flex items-center gap-2">
+          <span className={`text-xs font-semibold px-2 py-0.5 rounded-md ${st.complete ? "bg-okbg text-ok" : "bg-[#EEF0F2] text-subtle"}`}>
+            {alreadyAtp ? `Tahap ${st.status.toUpperCase()}` : st.complete ? "Lengkap" : `${st.items.filter((i) => i.done).length}/${st.items.length}`}
+          </span>
+          <span className="text-faint text-xs w-3">{open ? "▾" : "▸"}</span>
         </span>
-      </div>
-      <ul className="flex flex-col gap-1">
-        {st.items.map((i) => (
-          <li key={i.key} className="flex items-start gap-2 text-xs">
-            <span className={`mt-0.5 ${i.done ? "text-ok" : "text-faint"}`}>{i.done ? "✓" : "○"}</span>
-            <span className="flex-1">
-              {i.label}
-              {i.optional ? " (opsional)" : ""} <span className="text-faint">· {i.detail}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+      </button>
+      {open && (
+        <ul className="flex flex-col gap-1.5">
+          {st.items.map((i) => (
+            <li key={i.key} className="flex items-start gap-2 text-xs">
+              <span className={`mt-0.5 ${i.done ? "text-ok" : "text-faint"}`}>{i.done ? "✓" : "○"}</span>
+              <span className="flex-1">
+                {i.label}
+                {i.optional ? " (opsional)" : ""} <span className="text-faint">· {i.detail}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {!alreadyAtp && st.complete && canComplete && (
         ask ? (
           <div className="flex items-center gap-2 text-xs">

@@ -1,7 +1,7 @@
 // Laporan ZIP foto OTDR core keluar ke FAT (dibuat di server Node).
 //   OTDR_<cluster>/Line A/<kode FAT>_core1.jpg, _core2.jpg, ...
 //   OTDR_<cluster>/Line B/...
-//   OTDR_<cluster>/rekap_otdr.csv  (FAT, core, panjang, redaman, jam foto)
+//   OTDR_<cluster>/rekap_otdr.csv  (FAT, core, panjang, jam foto)
 import JSZip from "jszip";
 import type { pb } from "@/lib/pocketbase";
 import type { RecordModel } from "pocketbase";
@@ -9,7 +9,7 @@ import type { RecordModel } from "pocketbase";
 type PbClient = ReturnType<typeof pb>;
 type Fat = RecordModel & { code: string; line?: string };
 type OtdrPhoto = RecordModel & {
-  file: string; fat?: string; seq?: number; length_km?: number; loss_db?: number;
+  file: string; fat?: string; seq?: number; length_km?: number;
   taken_at?: string; far?: boolean; source?: string; place?: string;
 };
 
@@ -30,7 +30,7 @@ export async function buildOtdrZip(projectId: string, client: PbClient, authToke
   }
   const zip = new JSZip();
   const root = zip.folder(safe(`OTDR_${project.cluster_id || clusterName}`))!;
-  const rows: string[] = [["Line", "FAT", "Core", "Nama file", "Panjang (km)", "Redaman (dB)", "Jam foto", "Lokasi", "Valid GPS"].map(csvCell).join(",")];
+  const rows: string[] = [["Line", "FAT", "Core", "Nama file", "Panjang (km)", "Jam foto", "Lokasi", "Valid GPS"].map(csvCell).join(",")];
   let count = 0;
   for (const f of fats) {
     const line = f.line || "-";
@@ -43,7 +43,7 @@ export async function buildOtdrZip(projectId: string, client: PbClient, authToke
       root.folder(`Line ${safe(line)}`)!.file(name, new Uint8Array(await res.arrayBuffer()));
       count++;
       rows.push([
-        line, f.code, core, name, p.length_km ?? "", p.loss_db ?? "",
+        line, f.code, core, name, p.length_km ?? "",
         p.taken_at ? new Date(p.taken_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) : "",
         p.place || "", p.source === "gallery" || !p.far ? "ya" : "tidak (jauh dari FDT)",
       ].map(csvCell).join(","));

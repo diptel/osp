@@ -13,7 +13,6 @@ export type StampedPhoto = RecordModel & {
   value_dbm?: number;
   fat?: string;
   length_km?: number;
-  loss_db?: number;
   distance_m?: number;
   far?: boolean;
   accuracy_m?: number;
@@ -29,8 +28,8 @@ export type PhotoCheck = { ok: boolean; label: string };
 export function validatePhoto(p: StampedPhoto, toleranceM: number, withDbm: boolean, minDbm?: number | null): PhotoCheck[] {
   const checks = validateBase(p, toleranceM, withDbm, minDbm);
   if (p.purpose === "fdt_otdr") {
-    const has = p.length_km != null && p.length_km > 0 && p.loss_db != null;
-    checks.push({ ok: has, label: has ? `OTDR: ${p.length_km} km · ${p.loss_db} dB` : "Panjang/redaman OTDR belum diisi" });
+    const has = p.length_km != null && p.length_km > 0;
+    checks.push({ ok: has, label: has ? `OTDR: ${p.length_km} km` : "Panjang OTDR belum diisi" });
   }
   return checks;
 }
@@ -135,7 +134,6 @@ export function StampedPhotoSlot({
   const [err, setErr] = useState("");
   const [dbm, setDbm] = useState("");
   const [lenKm, setLenKm] = useState("");
-  const [lossDb, setLossDb] = useState("");
   const [pending, setPending] = useState<{ file: File | Blob; source: "camera" | "gallery" } | null>(null);
   const [ocrNote, setOcrNote] = useState("");
   const [delAsk, setDelAsk] = useState(false);
@@ -143,7 +141,7 @@ export function StampedPhotoSlot({
   const galRef = useRef<HTMLInputElement>(null);
   const id = `${purpose}-${seq ?? 0}-${assetId}`;
 
-  async function doUpload(file: File | Blob, source: "camera" | "gallery", dbmValue?: number, otdr?: { length: number; loss: number }) {
+  async function doUpload(file: File | Blob, source: "camera" | "gallery", dbmValue?: number, otdr?: { length: number }) {
     setErr("");
     setBusy(source === "camera" ? "Mengambil posisi GPS..." : "Menyiapkan...");
     try {
@@ -163,7 +161,7 @@ export function StampedPhotoSlot({
       else lines.push("diunggah admin dari file");
       if (place) lines.push(place);
       if (dbmValue != null && !Number.isNaN(dbmValue)) lines.push(`OPM ${dbmValue} dBm`);
-      if (otdr) lines.push(`OTDR ${otdr.length} km · ${otdr.loss} dB`);
+      if (otdr) lines.push(`OTDR ${otdr.length} km`);
       const stamped = await stampPhoto(file, lines);
       setBusy("Mengunggah...");
       const phash = await dhash(stamped);
@@ -180,7 +178,6 @@ export function StampedPhotoSlot({
       if (fatId) form.append("fat", fatId);
       if (otdr) {
         form.append("length_km", String(otdr.length));
-        form.append("loss_db", String(otdr.loss));
       }
       form.append("taken_at", now.toISOString());
       if (pos) {
@@ -194,7 +191,6 @@ export function StampedPhotoSlot({
       setPending(null);
       setDbm("");
       setLenKm("");
-      setLossDb("");
       setOcrNote("");
       onChange();
     } catch (e) {
@@ -232,8 +228,7 @@ export function StampedPhotoSlot({
     if (withOtdr) {
       setPending({ file: f, source });
       setLenKm("");
-      setLossDb("");
-      setOcrNote("Isi panjang (km) dan redaman link (dB) persis seperti layar OTDR.");
+      setOcrNote("Isi panjang (km) persis seperti layar OTDR.");
       return;
     }
     if (withDbm) {
@@ -314,10 +309,9 @@ export function StampedPhotoSlot({
         {pending && withOtdr && (
           <div className="flex flex-wrap items-center gap-2">
             <input autoFocus type="number" step="0.0001" inputMode="decimal" value={lenKm} onChange={(e) => setLenKm(e.target.value)} placeholder="panjang km" aria-label="Panjang km" className="border border-border rounded-lg px-2 py-1.5 text-sm bg-card w-28" />
-            <input type="number" step="0.01" inputMode="decimal" value={lossDb} onChange={(e) => setLossDb(e.target.value)} placeholder="redaman dB" aria-label="Redaman dB" className="border border-border rounded-lg px-2 py-1.5 text-sm bg-card w-28" />
             <button
-              onClick={() => doUpload(pending.file, pending.source, undefined, { length: Number(lenKm), loss: Number(lossDb) })}
-              disabled={!(Number(lenKm) > 0) || lossDb === "" || busy !== ""}
+              onClick={() => doUpload(pending.file, pending.source, undefined, { length: Number(lenKm) })}
+              disabled={!(Number(lenKm) > 0) || busy !== ""}
               className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-ink text-white disabled:opacity-50"
             >
               Simpan

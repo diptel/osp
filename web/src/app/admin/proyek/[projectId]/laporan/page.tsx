@@ -64,7 +64,7 @@ export default function AdminLaporanPage() {
             </section>
             <section className="flex flex-col gap-2 border-t border-border pt-4">
               <h2 className="text-sm font-semibold">ZIP Foto OTDR FDT → FAT</h2>
-              <p className="text-xs text-muted">Satu folder per line (Line A, Line B), isinya foto layar OTDR dengan nama kode FAT + core, plus rekap panjang & redaman (CSV).</p>
+              <p className="text-xs text-muted">Satu folder per line (Line A, Line B), isinya foto layar OTDR dengan nama kode FAT + core, plus rekap panjang (CSV).</p>
               <ReportList projectId={String(projectId)} kind="otdr_zip" canDelete />
             </section>
           </div>

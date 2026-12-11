@@ -58,7 +58,7 @@ onRecordCreateRequest((e) => {
   }
 
   // 4. Foto OTDR FDT→FAT: FAT tujuan harus FAT di proyek ini, core 1 atau 2,
-  //    dan panjang/redaman layar OTDR wajib terisi.
+  //    dan panjang (km) layar OTDR wajib terisi.
   if (r.getString("purpose") === "fdt_otdr") {
     let fat
     try { fat = e.app.findRecordById("assets", r.getString("fat")) } catch (_) { fat = null }
@@ -68,9 +68,6 @@ onRecordCreateRequest((e) => {
     const core = r.getInt("seq")
     if (core !== 1 && core !== 2) throw new BadRequestError("Nomor core OTDR harus 1 atau 2.")
     if (!(r.getFloat("length_km") > 0)) throw new BadRequestError("Isi panjang (km) sesuai layar OTDR.")
-    if (r.get("loss_db") === null || r.get("loss_db") === undefined || r.get("loss_db") === "") {
-      throw new BadRequestError("Isi redaman (dB) sesuai layar OTDR.")
-    }
   }
   e.next()
 }, "photos")

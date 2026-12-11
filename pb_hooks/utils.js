@@ -168,13 +168,13 @@ function rfsChecklist(app, pid) {
   const otdrNeed = fats.length * 2
 
   const items = [
-    { key: "fat_verified", label: "Semua port FAT terverifikasi QC", done: fats.length > 0 && fatsVerified === fats.length, detail: `${fatsVerified}/${fats.length} FAT` },
-    { key: "fat_finish", label: "Foto Finish tiap FAT", done: fats.length > 0 && fatsWithPhoto === fats.length, detail: `${fatsWithPhoto}/${fats.length} FAT` },
-    { key: "fdt_feeder", label: "Foto core feeder masuk FDT (valid)", done: feederNeed > 0 && feederDone >= feederNeed, detail: feederNeed ? `${feederDone}/${feederNeed} core` : "jumlah core feeder belum diisi admin" },
+    { key: "fat_verified", label: "Port FAT lolos QC", done: fats.length > 0 && fatsVerified === fats.length, detail: `${fatsVerified}/${fats.length} FAT` },
+    { key: "fat_finish", label: "Foto Finish FAT", done: fats.length > 0 && fatsWithPhoto === fats.length, detail: `${fatsWithPhoto}/${fats.length} FAT` },
+    { key: "fdt_feeder", label: "Core feeder masuk FDT", done: feederNeed > 0 && feederDone >= feederNeed, detail: feederNeed ? `${feederDone}/${feederNeed} core` : "jumlah core feeder belum diisi admin" },
     // informasi saja (tidak menghalangi Finish RFS): proyek lama belum punya foto OTDR
-    { key: "fdt_otdr", label: "Foto OTDR core keluar ke FAT", done: otdrNeed > 0 && otdrDone >= otdrNeed, optional: true,
+    { key: "fdt_otdr", label: "OTDR core keluar ke FAT", done: otdrNeed > 0 && otdrDone >= otdrNeed, optional: true,
       detail: `${otdrDone}/${otdrNeed} core` },
-    { key: "fdt_finish", label: "Foto akhir FDT (luar) + layar OPM 1 port", done: fdtFinish > 0 && fdtOpm.length > 0,
+    { key: "fdt_finish", label: "Foto akhir FDT + OPM", done: fdtFinish > 0 && fdtOpm.length > 0,
       detail: fdtFinish ? (fdtOpm.length ? `${fdtOpm[0].getFloat("value_dbm")} dBm` : (fdtOpmBelow ? `${fdtOpmAll[0].getFloat("value_dbm")} dBm di bawah batas ${minDbm} dBm` : "foto ada, nilai dBm belum diisi"))
                         : (fdtFinishFar ? "foto ada tapi tidak valid (jauh dari titik FDT) — foto ulang di lokasi" : "belum ada") },
   ]
