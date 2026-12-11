@@ -45,7 +45,7 @@ export async function buildOtdrZip(projectId: string, client: PbClient, authToke
       rows.push([
         line, f.code, core, name, p.length_km ?? "",
         p.taken_at ? new Date(p.taken_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) : "",
-        p.place || "", p.source === "gallery" || !p.far ? "ya" : "tidak (jauh dari FDT)",
+        p.place || "", p.source === "gallery" ? "dari galeri (tanpa cek GPS)" : !p.far ? "ya" : "tidak (jauh dari FDT)",
       ].map(csvCell).join(","));
     }
   }

@@ -13,8 +13,9 @@ onRecordCreateRequest((e) => {
   // 1. Foto lapangan wajib dari kamera aplikasi (admin/QC boleh unggah arsip lama).
   //    Pengecualian: foto "FAT Finish" (dokumentasi FAT yang sudah selesai & semua
   //    port terverifikasi, syarat tambahan setelah RFS) boleh dari galeri HP atau
-  //    file PC, siapa saja member proyek.
-  if (r.getString("source") !== "camera" && r.getString("purpose") !== "fat_finish" && !staff) {
+  //    file PC, siapa saja member proyek. Foto layar OTDR FDT→FAT juga boleh
+  //    dari galeri (seperti WhatsApp), karena OTDR sering difoto lebih dulu.
+  if (r.getString("source") !== "camera" && r.getString("purpose") !== "fat_finish" && r.getString("purpose") !== "fdt_otdr" && !staff) {
     throw new BadRequestError("Foto harus diambil langsung dari kamera aplikasi, bukan dari galeri.")
   }
 

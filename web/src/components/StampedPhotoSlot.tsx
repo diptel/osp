@@ -37,7 +37,7 @@ function validateBase(p: StampedPhoto, toleranceM: number, withDbm: boolean, min
   const hasPos = !!(p.pos && (p.pos.lat !== 0 || p.pos.lon !== 0));
   if (p.source === "gallery") {
     // diunggah admin dari file/tempel — GPS tidak diwajibkan, tanggung jawab admin
-    const checks: PhotoCheck[] = [{ ok: true, label: "Diunggah admin dari file/tempel (tanpa cek GPS)" }];
+    const checks: PhotoCheck[] = [{ ok: true, label: "Dari galeri/file (tanpa cek GPS)" }];
     if (withDbm) {
       const has = p.value_dbm != null && p.value_dbm !== 0;
       checks.push({ ok: has, label: has ? `Nilai redaman ${p.value_dbm} dBm` : "Nilai dBm belum diisi (atau 0)" });
@@ -157,8 +157,9 @@ export function StampedPhotoSlot({
       setBusy("Menempel stempel...");
       const now = new Date();
       const lines = [`${stampTitle ? stampTitle + " · " : ""}${label}`, fmtStampTime(now)];
-      if (pos) lines.push(`${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}  ±${Math.round(pos.coords.accuracy || 0)} m`);
-      else lines.push("diunggah admin dari file");
+      if (pos) lines.push(`${source === "gallery" ? "Posisi saat unggah: " : ""}${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}  ±${Math.round(pos.coords.accuracy || 0)} m`);
+      else lines.push(source === "gallery" ? "dari galeri/file (tanpa GPS)" : "diunggah admin dari file");
+      if (source === "gallery") lines.push("Diunggah dari galeri");
       if (place) lines.push(place);
       if (dbmValue != null && !Number.isNaN(dbmValue)) lines.push(`OPM ${dbmValue} dBm`);
       if (otdr) lines.push(`OTDR ${otdr.length} km`);
@@ -347,11 +348,28 @@ export function StampedPhotoSlot({
         )}
 
         <div className="flex flex-wrap gap-2 items-center">
+          {withOtdr ? (
+            <>
+              {/* tanpa capture: HP menampilkan pilihan Kamera / Galeri / File seperti WhatsApp */}
+              <input ref={galRef} type="file" accept="image/*" className="hidden" id={`gal-${id}`} onChange={(e) => onPick(e, "gallery")} />
+              <label htmlFor={`gal-${id}`} className={`cursor-pointer text-xs font-semibold px-2.5 py-2 rounded-lg ${photo ? "border border-border" : "bg-ink text-white"} ${busy ? "opacity-50 pointer-events-none" : ""}`}>
+                📷 {photo ? "Ganti foto" : "Foto / Galeri"}
+              </label>
+              {allowGallery && (
+                <button type="button" onClick={pasteFromClipboard} disabled={busy !== ""} className="text-xs font-semibold px-2.5 py-2 rounded-lg border border-border disabled:opacity-50" title="Tempel gambar dari clipboard">
+                  📋 Tempel
+                </button>
+              )}
+            </>
+          ) : (
+            <>
           <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" id={`cam-${id}`} onChange={(e) => onPick(e, "camera")} />
           <label htmlFor={`cam-${id}`} className={`cursor-pointer text-xs font-semibold px-2.5 py-1.5 rounded-lg ${photo ? "border border-border" : "bg-ink text-white"} ${busy ? "opacity-50 pointer-events-none" : ""}`}>
             📷 {photo ? "Foto ulang" : "Kamera"}
           </label>
-          {allowGallery && (
+            </>
+          )}
+          {!withOtdr && allowGallery && (
             <>
               <input ref={galRef} type="file" accept="image/*" className="hidden" id={`gal-${id}`} onChange={(e) => onPick(e, "gallery")} />
               <label htmlFor={`gal-${id}`} className={`cursor-pointer text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-border ${busy ? "opacity-50 pointer-events-none" : ""}`}>
