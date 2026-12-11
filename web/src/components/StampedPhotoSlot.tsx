@@ -350,10 +350,14 @@ export function StampedPhotoSlot({
         <div className="flex flex-wrap gap-2 items-center">
           {withOtdr ? (
             <>
-              {/* tanpa capture: HP menampilkan pilihan Kamera / Galeri / File seperti WhatsApp */}
+              {/* seperti lampiran WhatsApp: Kamera (langsung jepret) atau Galeri */}
+              <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" id={`cam-${id}`} onChange={(e) => onPick(e, "camera")} />
+              <label htmlFor={`cam-${id}`} className={`cursor-pointer text-xs font-semibold px-2.5 py-2 rounded-lg ${photo ? "border border-border" : "bg-ink text-white"} ${busy ? "opacity-50 pointer-events-none" : ""}`}>
+                📷 {photo ? "Foto ulang" : "Kamera"}
+              </label>
               <input ref={galRef} type="file" accept="image/*" className="hidden" id={`gal-${id}`} onChange={(e) => onPick(e, "gallery")} />
-              <label htmlFor={`gal-${id}`} className={`cursor-pointer text-xs font-semibold px-2.5 py-2 rounded-lg ${photo ? "border border-border" : "bg-ink text-white"} ${busy ? "opacity-50 pointer-events-none" : ""}`}>
-                📷 {photo ? "Ganti foto" : "Foto / Galeri"}
+              <label htmlFor={`gal-${id}`} className={`cursor-pointer text-xs font-semibold px-2.5 py-2 rounded-lg border border-border ${busy ? "opacity-50 pointer-events-none" : ""}`}>
+                🖼️ Galeri
               </label>
               {allowGallery && (
                 <button type="button" onClick={pasteFromClipboard} disabled={busy !== ""} className="text-xs font-semibold px-2.5 py-2 rounded-lg border border-border disabled:opacity-50" title="Tempel gambar dari clipboard">
